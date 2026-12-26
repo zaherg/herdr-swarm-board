@@ -1,0 +1,37 @@
+{
+  "place": "none",
+  "title": "Swarm Board",
+  "focusable": true,
+  "overlay": {
+    "kind": "dialog",
+    "width": 1340,
+    "height": 0.9
+  },
+  "palette": [
+    {
+      "title": "Swarm Board",
+      "command": "tab.new",
+      "args": {
+        "name": "Swarm Board",
+        "mod": "swarm-board"
+      },
+      "group": "Swarm",
+      "words": "swarm board fleet agents agy cards kanban dashboard"
+    },
+    {
+      "title": "Swarm Board: Open as Overlay",
+      "command": "mod.open",
+      "args": {
+        "name": "swarm-board"
+      },
+      "group": "Swarm",
+      "words": "swarm overlay dialog modal"
+    },
+    {
+      "title": "Swarm Board: Refresh",
+      "command": "swarm-board.refresh",
+      "group": "Swarm",
+      "words": "swarm reload sync"
+    }
+  ]
+}
