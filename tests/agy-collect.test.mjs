@@ -17,6 +17,8 @@ import {
 import {
   clip,
   computeMetrics,
+  doneTimestamp,
+  filterDoneCards,
   formatAgo,
   formatCardTime,
   formatDuration,
@@ -88,6 +90,45 @@ describe("validation helpers", () => {
     assert.equal(formatCardTime(earlierYearTs, now), "Dec 20, 9:05 AM");
     assert.equal(formatCardTime(lastYearTs, now), "Dec 24, 2025");
     assert.equal(formatFullDateTime(yesterdayTs, now), "Dec 25, 2026, 10:44 PM (14h ago)");
+  });
+
+  it("filters done cards by today/all range and non-destructive clearedBefore cutoff", () => {
+    const now = new Date(2026, 11, 26, 14, 15, 0).getTime();
+    const todayLate = new Date(2026, 11, 26, 13, 30, 0).getTime();
+    const todayEarly = new Date(2026, 11, 26, 0, 5, 0).getTime();
+    const yesterday = new Date(2026, 11, 25, 23, 55, 0).getTime();
+    const threeDaysAgo = new Date(2026, 11, 23, 12, 0, 0).getTime();
+
+    const doneCards = [
+      { id: "c1", doneAt: todayLate },
+      { id: "c2", doneAt: null, lastPostTs: todayEarly },
+      { id: "c3", doneAt: null, lastPostTs: null, updatedAt: yesterday },
+      { id: "c4", doneAt: threeDaysAgo },
+    ];
+    assert.equal(doneTimestamp(doneCards[0]), todayLate);
+    assert.equal(doneTimestamp(doneCards[1]), todayEarly);
+    assert.equal(doneTimestamp(doneCards[2]), yesterday);
+
+    const todayOnly = filterDoneCards(doneCards, { range: "today", clearedBefore: 0, now });
+    assert.deepEqual(todayOnly.visible.map((c) => c.id), ["c1", "c2"]);
+    assert.equal(todayOnly.hiddenByDateCount, 2);
+    assert.equal(todayOnly.clearedTotalCount, 0);
+
+    const allRange = filterDoneCards(doneCards, { range: "all", clearedBefore: 0, now });
+    assert.deepEqual(allRange.visible.map((c) => c.id), ["c1", "c2", "c3", "c4"]);
+    assert.equal(allRange.hiddenByDateCount, 0);
+    assert.equal(allRange.clearedTotalCount, 0);
+
+    // Exact cutoff boundary hides c2, c3, c4 while keeping newer c1.
+    const cleared = filterDoneCards(doneCards, { range: "all", clearedBefore: todayEarly, now });
+    assert.deepEqual(cleared.visible.map((c) => c.id), ["c1"]);
+    assert.equal(cleared.hiddenByDateCount, 0);
+    assert.equal(cleared.clearedTotalCount, 3);
+
+    const restored = filterDoneCards(doneCards, { range: "today", clearedBefore: 0, now });
+    assert.deepEqual(restored.visible.map((c) => c.id), ["c1", "c2"]);
+    assert.equal(restored.clearedTotalCount, 0);
+    assert.equal(restored.hiddenByDateCount, 2);
   });
 
   it("detects mentions and copy prefixes accurately", () => {

@@ -4,9 +4,9 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { checking, closeOverlay, home, nextCommand, notify, props, settings, theme, window as appWindow } from "herdr";
+import { checking, closeOverlay, home, nextCommand, notify, props, setShared, settings, shared, theme, window as appWindow } from "herdr";
 import { HARNESSES, collectFromHarnesses, getHarness } from "./harnesses/registry.js";
-import { computeMetrics } from "./harnesses/types.js";
+import { computeMetrics, doneTimestamp } from "./harnesses/types.js";
 import { boardPalette } from "./ui/theme.js";
 import { renderHeader, renderMetricsStrip, renderBoard, renderDetailDrawer, renderFeed, renderCrew } from "./ui/components.js";
 
@@ -34,6 +34,12 @@ export default class SwarmBoard extends View {
     this.expandedMessages = new Set();
     this.showKilled = false;
     this.showAllMessages = false;
+    this.doneRange = shared("swarm-board.doneRange") === "all" ? "all" : "today";
+    const savedCleared = shared("swarm-board.doneClearedBefore");
+    this.doneClearedBefore =
+      typeof savedCleared === "number" && Number.isFinite(savedCleared) && savedCleared > 0
+        ? savedCleared
+        : 0;
     this.feedMemberFilter = null;
     this.feedSearchText = "";
     this.openPopover = null;
@@ -99,6 +105,44 @@ export default class SwarmBoard extends View {
     this.copiedTimer = null;
     this.feedSearch?.release?.();
     this.handle?.release?.();
+  }
+
+  getDoneRange() {
+    const val = shared("swarm-board.doneRange");
+    if (val === "all") return "all";
+    if (val === "today") return "today";
+    return this.doneRange || "today";
+  }
+
+  getDoneClearedBefore() {
+    const val = shared("swarm-board.doneClearedBefore");
+    if (typeof val === "number" && Number.isFinite(val) && val >= 0) return val;
+    return this.doneClearedBefore || 0;
+  }
+
+  setDoneRange(range, cx) {
+    const next = range === "all" ? "all" : "today";
+    this.doneRange = next;
+    this.expandedColumns.delete("done");
+    if (!checking()) setShared("swarm-board.doneRange", next);
+    cx.notify();
+  }
+
+  clearDone(visibleDoneCards, cx) {
+    const maxStamp = visibleDoneCards.reduce((m, c) => Math.max(m, doneTimestamp(c)), 0);
+    const cutoff = Math.max(Date.now(), maxStamp);
+    this.doneClearedBefore = cutoff;
+    if (this.selectedCardId && visibleDoneCards.some((c) => c.id === this.selectedCardId)) {
+      this.selectedCardId = null;
+    }
+    if (!checking()) setShared("swarm-board.doneClearedBefore", cutoff);
+    cx.notify();
+  }
+
+  restoreDone(cx) {
+    this.doneClearedBefore = 0;
+    if (!checking()) setShared("swarm-board.doneClearedBefore", 0);
+    cx.notify();
   }
 
   chooseDefaultSwarm(swarms) {
@@ -382,6 +426,8 @@ export default class SwarmBoard extends View {
 
     const { selectedSwarm, cards, messages, members } = this.visibleData();
     const metrics = computeMetrics(cards, messages, this.snapshot.swarms ?? [], now);
+    const doneRange = this.getDoneRange();
+    const doneClearedBefore = this.getDoneClearedBefore();
     const selectedCard = this.selectedCardId ? this.snapshot.cards.find((c) => c.id === this.selectedCardId) ?? null : null;
     const selectedCardSwarm =
       selectedCard?.kind === "swarm" && selectedCard.swarmId
@@ -537,10 +583,15 @@ export default class SwarmBoard extends View {
                           swarms: this.snapshot.swarms ?? [],
                           selectedCardId: this.selectedCardId,
                           expandedColumns: this.expandedColumns,
+                          doneRange,
+                          doneClearedBefore,
                           narrow: narrowBoard,
                           now,
                           confirmKill: this.confirmKill,
                           killingKey: this.killingKey,
+                          onSetDoneRange: (range, cx) => this.setDoneRange(range, cx),
+                          onClearDone: (visibleDone, cx) => this.clearDone(visibleDone, cx),
+                          onRestoreDone: (cx) => this.restoreDone(cx),
                           onSelectCard: (id, cx) => {
                             this.selectedCardId = this.selectedCardId === id ? null : id;
                             cx.notify();

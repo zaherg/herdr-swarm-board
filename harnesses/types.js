@@ -265,6 +265,37 @@ function startOfLocalDay(now) {
   return d.getTime();
 }
 
+export function doneTimestamp(card) {
+  const stamp = card?.doneAt ?? card?.lastPostTs ?? card?.updatedAt ?? 0;
+  return typeof stamp === "number" && Number.isFinite(stamp) && stamp > 0 ? stamp : 0;
+}
+
+export function filterDoneCards(doneCards, { range = "today", clearedBefore = 0, now = Date.now() } = {}) {
+  const dayStart = startOfLocalDay(now);
+  const cutoff =
+    typeof clearedBefore === "number" && Number.isFinite(clearedBefore) && clearedBefore > 0
+      ? clearedBefore
+      : 0;
+  const visible = [];
+  let hiddenByDateCount = 0;
+  let clearedTotalCount = 0;
+
+  for (const card of doneCards) {
+    const stamp = doneTimestamp(card);
+    if (cutoff > 0 && stamp <= cutoff) {
+      clearedTotalCount += 1;
+      continue;
+    }
+    if (range === "today" && stamp < dayStart) {
+      hiddenByDateCount += 1;
+      continue;
+    }
+    visible.push(card);
+  }
+
+  return { visible, hiddenByDateCount, clearedTotalCount };
+}
+
 export function computeMetrics(cards, messages, swarms, now = Date.now()) {
   const dayStart = startOfLocalDay(now);
   const taskCards = cards.filter((c) => !c.isRoleWorker);

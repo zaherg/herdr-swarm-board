@@ -55,6 +55,7 @@ To add a custom shortcut, map an unused key chord under `"global"` in `~/.config
 ## Views and controls
 
 - **Board** (`1`): five columns (`Ready`, `In progress`, `Needs attention`, `In review`, `Done`) with live status counts, progress metrics, and a right-side detail drawer on card click.
+- **Done filtering and cleanup**: the `Done` column defaults to `Done today` with an `All`/`Today` toggle and a non-destructive `Clear`/`Restore` control that hides or restores completed cards without deleting underlying sessions.
 - **Feed** (`2`): searchable message stream from `board.jsonl` with member filter chips and on-demand Markdown rendering.
 - **Crew** (`3`): roster sorted by attention and activity, with a toggle for killed members.
 - **Swarm picker**: switch between a single swarm and all swarms and sessions.

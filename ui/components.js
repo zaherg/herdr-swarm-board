@@ -10,6 +10,7 @@ import {
   VIEWS,
   SCOPES,
   clip,
+  filterDoneCards,
   formatCardTime,
   formatClock,
   formatDuration,
@@ -1102,10 +1103,15 @@ export function renderBoard({
   swarms = [],
   selectedCardId,
   expandedColumns,
+  doneRange = "today",
+  doneClearedBefore = 0,
   narrow,
   now,
   confirmKill,
   killingKey,
+  onSetDoneRange,
+  onClearDone,
+  onRestoreDone,
   onSelectCard,
   onOpenCard,
   onFeedCard,
@@ -1132,7 +1138,14 @@ export function renderBoard({
 
   const columns = COLUMNS.map((col) => {
     const style = p.columns[col.id];
-    const items = byCol.get(col.id) ?? [];
+    const rawItems = byCol.get(col.id) ?? [];
+    const doneState =
+      col.id === "done"
+        ? filterDoneCards(rawItems, { range: doneRange, clearedBefore: doneClearedBefore, now })
+        : null;
+    const items = doneState ? doneState.visible : rawItems;
+    const hiddenByDateCount = doneState ? doneState.hiddenByDateCount : 0;
+    const clearedTotalCount = doneState ? doneState.clearedTotalCount : 0;
     const expanded = expandedColumns.has(col.id);
     const collapseAt =
       col.id === "ready" ? READY_COLLAPSE_LIMIT : col.id === "done" ? DONE_COLLAPSE_LIMIT : Infinity;
@@ -1140,6 +1153,35 @@ export function renderBoard({
     const visible = items.slice(0, limit);
     const remaining = items.length - visible.length;
     const canCollapse = Number.isFinite(collapseAt) && expanded && items.length > collapseAt;
+    const headerLabel = col.id === "done" && doneRange === "today" ? "Done today" : col.label;
+    const emptyText =
+      col.id === "done" && clearedTotalCount > 0 && hiddenByDateCount === 0
+        ? "Done list cleared"
+        : col.id === "done" && doneRange === "today" && hiddenByDateCount > 0
+          ? "No cards done today"
+          : "No cards";
+    const headerPill = (id, label, tip, onClick) =>
+      div()
+        .id(id)
+        .h(20)
+        .px(6)
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded(5)
+        .bg(alpha(style.headerInk, 0.12))
+        .text_size(10.5)
+        .font_medium()
+        .text_color(style.headerInk)
+        .cursor_pointer()
+        .hover((s) => s.bg(alpha(style.headerInk, 0.22)))
+        .tooltip(tip)
+        .on_mouse_down("left", stopProp)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          onClick(cx);
+        })
+        .child(label);
 
     return v_flex()
       .id(`sb-col-${col.id}`)
@@ -1152,13 +1194,51 @@ export function renderBoard({
         h_flex()
           .h(32)
           .px(11)
+          .gap(6)
           .flex_none()
           .items_center()
           .justify_between()
           .rounded(8)
           .bg(style.headerBg)
-          .child(div().text_size(12.5).font_semibold().text_color(style.headerInk).child(col.label))
-          .child(div().text_size(12).font_semibold().text_color(style.headerInk).child(String(items.length)))
+          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(style.headerInk).child(headerLabel))
+          .child(
+            h_flex()
+              .flex_none()
+              .gap(5)
+              .items_center()
+              .when(col.id === "done", (row) =>
+                row
+                  .child(
+                    headerPill(
+                      "sb-done-range",
+                      doneRange === "today" ? "All" : "Today",
+                      doneRange === "today" ? "Show all completed cards" : "Show only cards completed today",
+                      (cx) => onSetDoneRange(doneRange === "today" ? "all" : "today", cx)
+                    )
+                  )
+                  .when(items.length > 0, (r) =>
+                    r.child(
+                      headerPill(
+                        "sb-done-clear",
+                        "Clear",
+                        "Hide completed cards from this column (does not delete sessions)",
+                        (cx) => onClearDone(items, cx)
+                      )
+                    )
+                  )
+                  .when(items.length === 0 && clearedTotalCount > 0, (r) =>
+                    r.child(
+                      headerPill(
+                        "sb-done-restore",
+                        "Restore",
+                        "Restore cleared done cards",
+                        (cx) => onRestoreDone(cx)
+                      )
+                    )
+                  )
+              )
+              .child(div().text_size(12).font_semibold().text_color(style.headerInk).child(String(items.length)))
+          )
       )
       .child(
         v_flex()
@@ -1171,7 +1251,7 @@ export function renderBoard({
           .pb(12)
           .gap(8)
           .when(items.length === 0, (el) =>
-            el.child(div().px(6).py(8).text_size(12).text_color(p.dim).child("No cards"))
+            el.child(div().px(6).py(8).text_size(12).text_color(p.dim).child(emptyText))
           )
           .children(
             visible.map((card) =>
@@ -1208,6 +1288,38 @@ export function renderBoard({
                 .cursor_pointer()
                 .on_click((_e, cx) => onToggleExpand(col.id, cx))
                 .child(remaining > 0 ? `Show ${remaining} more` : "Show less")
+            )
+          )
+          .when(col.id === "done" && doneRange === "today" && hiddenByDateCount > 0, (el) =>
+            el.child(
+              div()
+                .id("sb-done-show-older")
+                .px(8)
+                .py(5)
+                .rounded(7)
+                .text_size(11.5)
+                .font_medium()
+                .text_color(p.muted)
+                .hover((s) => s.bg(p.pillBg).text_color(p.fg))
+                .cursor_pointer()
+                .on_click((_e, cx) => onSetDoneRange("all", cx))
+                .child(`Show ${hiddenByDateCount} older`)
+            )
+          )
+          .when(col.id === "done" && clearedTotalCount > 0, (el) =>
+            el.child(
+              div()
+                .id("sb-done-restore-link")
+                .px(8)
+                .py(5)
+                .rounded(7)
+                .text_size(11.5)
+                .font_medium()
+                .text_color(p.muted)
+                .hover((s) => s.bg(p.pillBg).text_color(p.fg))
+                .cursor_pointer()
+                .on_click((_e, cx) => onRestoreDone(cx))
+                .child(`Restore ${clearedTotalCount} cleared`)
             )
           )
       );
